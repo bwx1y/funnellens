@@ -176,6 +176,13 @@
       "when": 1795788974321,
       "tag": "0024_fat_sugar_man",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795925663279,
+      "tag": "0025_tired_smiling_tiger",
+      "breakpoints": true
     }
   ]
 }
