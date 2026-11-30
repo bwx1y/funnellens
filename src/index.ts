@@ -21,11 +21,21 @@ for await (const file of workerGlob.scan({ cwd: import.meta.dir })) {
     await import(file);
 }
 
+const parseCorsOrigin = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed === "*") return "*";
+    const list = trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!list.length) return "*";
+    return list.map((origin) => {
+        if (origin === "*" || origin.includes("://")) return origin;
+        const escaped = origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`^https?:\\/\\/${escaped}(?::\\d+)?$`, "i");
+    });
+};
+
 export const app = new Elysia()
     .use(cors({
-        origin: Config.application.cors.includes(",")
-            ? Config.application.cors.split(",").map((s) => s.trim())
-            : Config.application.cors,
+        origin: parseCorsOrigin(Config.application.cors),
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
         allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key", "X-Idempotency-Key"],
         exposeHeaders: ["*"],

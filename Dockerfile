@@ -6,9 +6,9 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 FROM base AS release
-COPY --from=install /app/node_modules ./node_modules
-COPY . .
-RUN chmod +x docker-entrypoint.sh && mkdir -p /app/log && chown -R bun:bun /app
+COPY --from=install --chown=bun:bun /app/node_modules ./node_modules
+COPY --chown=bun:bun . .
+RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh && mkdir -p /app/log && chown bun:bun /app /app/log
 
 USER bun
 EXPOSE 3000
