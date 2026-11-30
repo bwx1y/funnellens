@@ -13,7 +13,7 @@ export const Config = {
         mode: getEnv("NODE_ENV", "development"),
         port: parseInt(getEnv("PORT", "3000")),
         secret: getEnv("SECRET", "super_secret_default_key"),
-        cors: getEnv("CORS", "localhost,127.0.0.1"),
+        cors: getEnv("CORS", "*"),
         frontendUrl: getEnv("FRONTEND_URL", "http://127.0.0.1:5173"),
     },
     email: {

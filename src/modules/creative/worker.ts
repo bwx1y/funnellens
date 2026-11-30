@@ -2,6 +2,9 @@ import {WorkerManager} from "@infra/queue";
 import {GeminiAdapter} from "@infra/ai/adapters/gemini.adapter";
 import type {AIGenerateOptions, AIMessage, AIResponse} from "@infra/ai/types";
 import {AdCreativeRepository} from "@db/repositories/ad-creative.repository";
+import {AdAccountRepository} from "@db/repositories/ad-account.repository";
+import {CreativeVersionRepository} from "@db/repositories/creative-version.repository";
+import {AnalysisAdmissionService} from "@/modules/billing/admission.service";
 import {logger} from "@shared/logger";
 import {CREATIVE_TAGGING_QUEUE_NAME, type CreativeTaggingJobData} from "@/modules/creative/queue";
 import {TAG_TYPES} from "@/modules/creative/service";
@@ -48,7 +51,10 @@ const TAGGING_SCHEMA: Record<string, any> = {
 export class CreativeTaggingWorkerProcessor {
     constructor(
         private readonly gemini: TaggingModel = new GeminiAdapter(),
-        private readonly creativeRepo = new AdCreativeRepository()
+        private readonly creativeRepo = new AdCreativeRepository(),
+        private readonly admission?: AnalysisAdmissionService,
+        private readonly creativeVersionRepo = new CreativeVersionRepository(),
+        private readonly adAccountRepo = new AdAccountRepository()
     ) {}
 
     async process(job: {data: CreativeTaggingJobData}): Promise<void> {
@@ -57,6 +63,41 @@ export class CreativeTaggingWorkerProcessor {
         if (creative === null) {
             logger.warn({creativeId}, "Creative tagging skipped: creative not found");
             return;
+        }
+
+        // Deduplication using content fingerprint (Spec Section 7)
+        const rawContent = `${creative.title ?? ""}||${creative.body ?? ""}||${creative.callToActionType ?? ""}||${creative.objectType ?? ""}`;
+        const hasher = new Bun.CryptoHasher("sha256");
+        hasher.update(rawContent);
+        const fingerprint = hasher.digest("hex");
+
+        let tenantId: string | undefined;
+        if (this.admission) {
+            const account = await this.adAccountRepo.findById(creative.accountId);
+            tenantId = account?.tenantId;
+
+            if (tenantId) {
+                const reserveOutcome = await this.admission.reserveCreative(
+                    tenantId,
+                    `creative:${creative.id}`,
+                    fingerprint,
+                    "tagging"
+                );
+
+                if (reserveOutcome.reused) {
+                    logger.info({creativeId, fingerprint}, "Creative tagging reused existing analysis (0 slots consumed)");
+                    const existingTags = reserveOutcome.existing.resultRef?.tags as Array<{
+                        tagType: string;
+                        tagValue: string;
+                        source: "ai";
+                        confidence: string;
+                    }>;
+                    if (existingTags && existingTags.length > 0) {
+                        await this.creativeRepo.upsertTags(creativeId, existingTags);
+                    }
+                    return;
+                }
+            }
         }
 
         const messages: AIMessage[] = [
@@ -72,7 +113,20 @@ export class CreativeTaggingWorkerProcessor {
             },
         ];
 
-        const {data} = await this.gemini.generateObject<TaggingResult>(messages, TAGGING_SCHEMA, {temperature: 0});
+        const runGeneration = async () => {
+            return await this.gemini.generateObject<TaggingResult>(messages, TAGGING_SCHEMA, {temperature: 0});
+        };
+
+        const response = tenantId && this.admission
+            ? await this.admission.executeMetered({
+                tenantId,
+                logicalJobId: `creative:${creative.id}`,
+                resource: "CREATIVE_SLOT",
+                run: runGeneration,
+            })
+            : await runGeneration();
+
+        const data = response.data;
 
         const tags = TAG_TYPES.flatMap((tagType) => {
             const value = data[tagType]?.value?.trim();
@@ -82,7 +136,18 @@ export class CreativeTaggingWorkerProcessor {
             return [{tagType, tagValue: value, source: "ai" as const, confidence: confidence.toFixed(4)}];
         });
 
-        if (tags.length > 0) await this.creativeRepo.upsertTags(creativeId, tags);
+        if (tags.length > 0) {
+            await this.creativeRepo.upsertTags(creativeId, tags);
+            if (tenantId) {
+                await this.creativeVersionRepo.save({
+                    workspaceId: tenantId,
+                    contentFingerprint: fingerprint,
+                    analysisType: "tagging",
+                    creativeId,
+                    resultRef: {tags},
+                });
+            }
+        }
     }
 }
 

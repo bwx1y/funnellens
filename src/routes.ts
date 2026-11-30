@@ -19,11 +19,14 @@ import {SettingsController} from "@/modules/settings";
 import {HealthController} from "@/modules/health";
 import {MetricsController} from "@/modules/metrics";
 import {SourcesController} from "@/modules/sources";
+import {BillingController, BillingWebhookController} from "@/modules/billing";
 
 export const routes = new Elysia({
     prefix: "/api"
 })
     .use(AuthController)
+    .use(BillingController)
+    .use(BillingWebhookController)
     .use(ProfileController)
     .use(UserController)
     .use(WaSessionController)

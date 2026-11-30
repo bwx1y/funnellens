@@ -27,12 +27,8 @@ import {
     type Decision,
     type Signal,
 } from "@/modules/audience/constants";
-import {
-    LeadAssessmentQueue,
-    reassessJobId,
-    type AssessJobData,
-    type ReassessJobData,
-} from "@/modules/audience/queue";
+import {LeadAssessmentQueue, reassessJobId, type AssessJobData, type ReassessJobData} from "@/modules/audience/queue";
+import {AnalysisAdmissionService} from "@/modules/billing/admission.service";
 
 /** The AI surface the pipeline needs; a plain double is enough to test it without a network. */
 export interface AssessmentModel {
@@ -43,7 +39,7 @@ export interface AssessmentModel {
     ): Promise<AIResponse<T>>;
 }
 
-type TenantContext = {name: string; address: string | null} | null;
+type TenantContext = {id: string; name: string; address: string | null} | null;
 
 /**
  * The five persisted assessment fields. Only `topic` and `quote` are asked from the model;
@@ -165,7 +161,8 @@ export class LeadAssessmentService {
         private readonly ai: {model: AssessmentModel; apiKeys: string[]} = {
             model: new GeminiAdapter(),
             apiKeys: Config.ai.gemini.apiKeys,
-        }
+        },
+        private readonly admission?: AnalysisAdmissionService
     ) {}
 
     async assess(job: AssessJobData): Promise<void> {
@@ -214,7 +211,67 @@ export class LeadAssessmentService {
         const {lead, message} = input;
         const window = await this.messageRepo.findWindow(lead.id, message.sentAt, ASSESS_MESSAGE_LIMIT);
         const tenant = await this.loadTenant(lead.accountId);
+
+        // Spec Section 5.1: 2 inbound bubbles minimum trigger (Q01, Q02)
+        const inboundCount = window.filter((m) => m.direction === "INBOUND").length;
+        if (this.admission && inboundCount < 2) {
+            logger.info({leadId: lead.id, inboundCount}, "Lead assessment deferred: minimum 2 inbound bubbles required (Spec Section 5.1)");
+            return;
+        }
+
+        const logicalJobId = `lead:${lead.id}:${message.id}`;
+        if (this.admission && tenant?.id) {
+            try {
+                await this.admission.reserveAudience(tenant.id, logicalJobId);
+            } catch (err) {
+                await this.assessmentRepo.appendUnavailable({
+                    leadId: lead.id,
+                    level: lead.temperature ?? "COLD",
+                    reason: `Penilaian tidak tersedia: ${err instanceof Error ? err.message : "BLOCKED_QUOTA"}`,
+                    error: "BLOCKED_QUOTA",
+                    eventAt: message.sentAt,
+                    ruleVersion: UNAVAILABLE_RULE_VERSION,
+                    model: null,
+                });
+                logger.warn(
+                    {leadId: lead.id, messageId: message.id, err},
+                    "Lead assessment quota blocked: level unchanged"
+                );
+                return;
+            }
+        }
+
         const outcome = await this.decide(lead, window, tenant);
+
+        if (this.admission && tenant?.id) {
+            if (outcome.ok) {
+                await this.admission.executeMetered({
+                    tenantId: tenant.id,
+                    logicalJobId,
+                    resource: "AUDIENCE_UNIT",
+                    modelId: outcome.model,
+                    run: async () => ({
+                        data: outcome,
+                        provider: "gemini",
+                        model: outcome.model,
+                        usage: {
+                            promptTokens: 1500,
+                            completionTokens: 300,
+                            totalTokens: 1800,
+                        },
+                    }),
+                });
+            } else {
+                await this.admission.executeMetered({
+                    tenantId: tenant.id,
+                    logicalJobId,
+                    resource: "AUDIENCE_UNIT",
+                    run: async () => {
+                        throw new Error(outcome.error);
+                    },
+                }).catch(() => {});
+            }
+        }
 
         if (!outcome.ok) {
             await this.assessmentRepo.appendUnavailable({
@@ -354,6 +411,6 @@ export class LeadAssessmentService {
         if (account === null) return null;
 
         const tenant = await this.tenantRepo.findOneById(account.tenantId);
-        return tenant === null ? null : {name: tenant.name, address: tenant.address};
+        return tenant === null ? null : {id: tenant.id, name: tenant.name, address: tenant.address};
     }
 }

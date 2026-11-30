@@ -57,6 +57,12 @@ export class RateLimitError extends AppError {
     }
 }
 
+export class ServiceUnavailableError extends AppError {
+    constructor(message: string = "Service Unavailable", code?: string) {
+        super(message, 503, code)
+    }
+}
+
 /**
  * Fallback `code` for an `AppError` that carries none: the client groups failures by this string, so
  * every status must map to exactly one. `VALIDATION_ERROR` covers 400 because a 400 without a code is
@@ -78,6 +84,8 @@ export function codeForStatus(status: number): string {
             return "UNPROCESSABLE_ENTITY"
         case 429:
             return "RATE_LIMITED"
+        case 503:
+            return "SERVICE_UNAVAILABLE"
         default:
             return "INTERNAL_ERROR"
     }

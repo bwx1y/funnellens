@@ -70,3 +70,60 @@ export const syncRunStatusEnum = pgEnum("sync_run_status", [
     "SUCCESS",
     "FAILED",
 ]);
+
+export const planCodeEnum = pgEnum("plan_code", [
+    "STARTER",
+    "GROWTH",
+    "AGENCY",
+    "TRIAL",
+]);
+
+export const subscriptionStateEnum = pgEnum("subscription_state", [
+    "TRIALING",
+    "ACTIVE",
+    "PAST_DUE",
+    "SUSPENDED",
+    "EXPIRED",
+    "CANCELED",
+]);
+
+export const quotaResourceEnum = pgEnum("quota_resource", [
+    "AUDIENCE_UNIT",
+    "CREATIVE_SLOT",
+]);
+
+export const quotaGrantSourceEnum = pgEnum("quota_grant_source", [
+    "INCLUDED",
+    "TOPUP",
+    "ADDON",
+    "COMPENSATION",
+    "MIGRATION",
+]);
+
+export const reservationStateEnum = pgEnum("reservation_state", [
+    "PENDING",
+    "DISPATCHED",
+    "SETTLED",
+    "RELEASED",
+    "RECONCILE_REQUIRED",
+]);
+
+export const usageLedgerTypeEnum = pgEnum("usage_ledger_type", [
+    "GRANT",
+    "RESERVE",
+    "CONSUME",
+    "RELEASE",
+    "REVOKE",
+    "EXPIRE",
+]);
+
+export const dailyRefreshKindEnum = pgEnum("daily_refresh_kind", [
+    "ADS_METRICS",
+    "LP_EVENTS",
+]);
+
+export const aiAttemptStatusEnum = pgEnum("ai_attempt_status", [
+    "SUCCESS",
+    "FAILED",
+    "RECONCILE_REQUIRED",
+]);
