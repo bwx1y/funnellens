@@ -205,7 +205,7 @@ export function Integrations() {
         method: 'POST',
         body: JSON.stringify({ accountId }),
       });
-      setSelectedAccount(res);
+      setSelectedAccount(res?.account || res);
       toast('Ad Account dipilih.');
     } catch (error) {
       toast(error.message, 'error');
@@ -320,9 +320,9 @@ export function Integrations() {
         <IntegrationCard
           icon={Globe}
           title="Landing Page & Pixel"
-          connected={pixelSource?.status === 'ok'}
+          connected={pixelSource?.status === 'connected'}
           description={
-            pixelSource?.status === 'ok'
+            pixelSource?.status === 'connected'
               ? 'Tracking Pixel & CAPI aktif.'
               : 'Pasang Meta Pixel atau snippet tracker di landing page Anda.'
           }

@@ -48,8 +48,8 @@ export default function Creative() {
         </Panel>
       ) : (
         <div className="creative-grid">
-          {creatives.map(c => (
-            <Panel key={c.id} className="creative-card">
+          {creatives.map((c, idx) => (
+            <Panel key={c.id || c.creativeId || idx} className="creative-card">
               <div className="flex between" style={{ marginBottom: 10 }}>
                 <strong>{c.name || c.creativeId}</strong>
                 <Badge color={c.fatigued ? 'amber' : 'blue'}>{c.status || c.objectiveGroup || 'Ad'}</Badge>

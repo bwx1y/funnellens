@@ -32,12 +32,16 @@ export function AuthProvider({ children }) {
           method: 'POST',
           body: JSON.stringify({ email: cleanEmail, password }),
         });
-        const token = res?.token || res?.data?.token;
-        if (!token) {
+        // BE returns token as { key, exp, refreshToken }; extract the JWT string from .key
+        const tokenObj = res?.token || res?.data?.token;
+        const tokenStr = typeof tokenObj === 'string' ? tokenObj : tokenObj?.key;
+        if (!tokenStr) {
           return { data: null, error: { message: 'Token autentikasi tidak diterima dari server.' } };
         }
         const nextSession = {
-          access_token: token,
+          access_token: tokenStr,
+          refresh_token: res?.refreshToken || tokenObj?.refreshToken || null,
+          token_exp: tokenObj?.exp || null,
           user: {
             id: res.id,
             email: res.email || cleanEmail,
