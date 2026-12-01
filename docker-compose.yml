@@ -4,6 +4,8 @@ services:
     image: ${IMAGE:-ghcr.io/bwx1y/funnellens:latest}
     pull_policy: always
     container_name: funnel-lens-app
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
     restart: unless-stopped
     ports:
       - "${PORT:-3000}:3000"
@@ -95,6 +97,17 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+
+  watchtower:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    container_name: funnel-lens-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_POLL_INTERVAL=300
+      - WATCHTOWER_CLEANUP=true
 
 volumes:
   postgres_data:
