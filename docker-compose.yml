@@ -1,7 +1,7 @@
 services:
   app:
     # image dipublish oleh GitHub Actions (.github/workflows/docker.yml)
-    image: ${IMAGE:-bwx1y/funnellens:latest}
+    image: ${IMAGE:-ghcr.io/bwx1y/funnellens:latest}
     pull_policy: always
     container_name: funnel-lens-app
     restart: unless-stopped
