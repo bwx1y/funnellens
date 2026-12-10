@@ -1,9 +1,11 @@
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: funnellens-api
+    # image dipublish oleh GitHub Actions (.github/workflows/docker.yml)
+    image: ${IMAGE:-ghcr.io/bwx1y/funnellens:latest}
+    pull_policy: always
+    container_name: funnel-lens-app
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
@@ -40,6 +42,17 @@ services:
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
     volumes:
       - ./log:/app/log
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       postgres:
         condition: service_healthy
@@ -62,7 +75,12 @@ services:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   redis:
     image: redis:7-alpine
@@ -70,13 +88,23 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    command: >
+      sh -c 'if [ -n "$$REDIS_PASSWORD" ]; then exec redis-server --requirepass "$$REDIS_PASSWORD";
+             else exec redis-server; fi'
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   open_wa:
     image: rmyndharis/openwa:latest
@@ -91,7 +119,14 @@ services:
       - SERVE_DASHBOARD=false
       - ENABLE_SWAGGER=true
       - ENGINE_TYPE=baileys
+      # webhook delivery back to the host Elysia; the SSRF guard blocks private targets otherwise
       - SSRF_ALLOWED_HOSTS=host.docker.internal
+      # Seed the initial ADMIN API key on first boot (read only when no key is stored yet).
+      # Must equal OPEN_WA_APP_KEY so the app authenticates without manual key copy.
+      # If a random key was already persisted, remove the volume once:
+      #   docker compose down && docker volume rm funnel-lens_open_wa_data && docker compose up -d
+      # (already-paired WA sessions must be re-paired afterwards)
+      - API_MASTER_KEY=${OPEN_WA_APP_KEY:-}
     volumes:
       - open_wa_data:/app/data
     healthcheck:
@@ -100,6 +135,27 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  watchtower:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    container_name: funnel-lens-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_POLL_INTERVAL=300
+      - WATCHTOWER_CLEANUP=true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres_data:

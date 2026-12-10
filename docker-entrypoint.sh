@@ -22,9 +22,8 @@ done
 echo "[Docker Entrypoint] PostgreSQL is accepting connections. Waiting 2s for engine initialization..."
 sleep 2
 
-echo "[Docker Entrypoint] Running database push (non-interactive)..."
-# Piping yes to prevent TTY prompt error on schema creations/alterations
-printf 'yes\n' | bunx drizzle-kit push --force
+echo "[Docker Entrypoint] Running database schema sync..."
+bun run src/infra/database/sync.ts || { echo "[Docker Entrypoint] Schema sync failed"; exit 1; }
 
 echo "[Docker Entrypoint] Database schema synchronized. Starting application..."
 exec bun run src/index.ts
