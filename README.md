@@ -75,8 +75,12 @@ bun run db:push
 bun run db:generate
 
 # Seed dataset demo deterministik (membuat tenant & akun demo terpisah)
+# Default: dataset bulk ±1,38 juta baris untuk seluruh 44 tabel demo
 bun run db:seed
 ```
+
+`seedDemo(client, {scale: "parity"})` tetap menghasilkan dataset kecil yang dikunci
+`tests/integration/seed-parity.test.ts`; `bun run db:seed` memakai `scale: "bulk"`.
 
 4. Jalankan aplikasi:
 ```bash

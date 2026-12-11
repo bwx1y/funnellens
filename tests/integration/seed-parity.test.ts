@@ -33,9 +33,11 @@ const dbUp = await isDbAvailable();
 describe.skipIf(!dbUp)("Seed parity golden test", () => {
     let headers: {authorization: string};
 
+    // The hook purges whatever dataset is in place first: a bulk database takes ~7s to unwind before
+    // the parity rows are written, well past Bun's 5s hook default.
     beforeAll(async () => {
         // Run seed script to guarantee clean parity state
-        await seedDemo();
+        await seedDemo(undefined, {scale: "parity"});
 
         const token = await new JwtUtil().register({
             id: "00000000-0000-4000-8000-000000000002",
@@ -43,7 +45,7 @@ describe.skipIf(!dbUp)("Seed parity golden test", () => {
             role: "ADMIN",
         });
         headers = {authorization: `Bearer ${token.key}`};
-    });
+    }, 60_000);
 
     it("locks summary KPIs and campaigns", async () => {
         const response = await app.handle(new Request(
