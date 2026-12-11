@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight, Check, Database, Download, Globe, Link2, MessageCircle,
-  Plus, RefreshCw, RotateCcw, Trash2, Upload
+  Plus, QrCode, RefreshCw, RotateCcw, Trash2, Upload
 } from 'lucide-react';
 import { useWorkspace } from '../context.jsx';
 import { Badge, Button, EmptyState, Field, Input, Modal, Notice, PageHead, Panel, Select, useToast } from '../components/ui.jsx';
@@ -121,6 +121,7 @@ export function Integrations() {
   const [metaAccounts, setMetaAccounts] = useState([]);
   const [selectedAccount, setSelectedAccount] = useState(null);
   const [waSessions, setWaSessions] = useState([]);
+  const [waQr, setWaQr] = useState(null);
   const [sources, setSources] = useState([]);
   const [busy, setBusy] = useState('');
   const fileRef = useRef();
@@ -228,15 +229,60 @@ export function Integrations() {
     }
   };
 
+  const loadWaQr = async (sessionId) => {
+    setWaQr({ sessionId, code: '', error: '', loading: true });
+    try {
+      const res = await apiRequest(`/api/wa/session/${sessionId}/qr`);
+      const code = res?.code || res?.data?.code || '';
+      setWaQr({
+        sessionId,
+        code,
+        error: code ? '' : 'QR belum tersedia. Tunggu beberapa detik lalu muat ulang.',
+        loading: false,
+      });
+    } catch (error) {
+      setWaQr({
+        sessionId,
+        code: '',
+        error: error.message || 'QR belum siap. Tunggu beberapa detik lalu muat ulang.',
+        loading: false,
+      });
+    }
+  };
+
+  const deleteWaSession = async (sessionId) => {
+    setBusy(`wa-del-${sessionId}`);
+    try {
+      await apiRequest(`/api/wa/session/${sessionId}`, { method: 'DELETE' });
+      if (waQr?.sessionId === sessionId) setWaQr(null);
+      toast('Sesi WhatsApp dihapus.');
+      await refreshAll();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const createWaSession = async () => {
     setBusy('wa');
     try {
-      await apiRequest('/api/wa/session', {
+      // Backend prepends `${tenantId}-` (37 chars), and OpenWA rejects spaces or names > 50 chars.
+      const slug = (w.brand.name || 'wa')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 7) || 'wa';
+      const suffix = Date.now().toString(36).slice(-4);
+      const created = await apiRequest('/api/wa/session', {
         method: 'POST',
-        body: JSON.stringify({ name: w.brand.name || 'default-session' }),
+        body: JSON.stringify({ name: `${slug}-${suffix}` }),
       });
-      toast('Sesi WhatsApp dibuat. Silakan scan QR di gateway OpenWA.');
+      toast('Sesi WhatsApp dibuat. Memuat QR code…');
       await refreshAll();
+      if (created?.id) {
+        await loadWaQr(created.id);
+      }
     } catch (error) {
       toast(error.message, 'error');
     } finally {
@@ -379,6 +425,77 @@ export function Integrations() {
               action={<Button variant="secondary" onClick={refreshAll}>Muat ulang akun</Button>}
             />
           )}
+        </Panel>
+      )}
+
+      {waSessions.length > 0 && (
+        <Panel>
+          <div className="section-head">
+            <div>
+              <h2>Sesi WhatsApp (OpenWA)</h2>
+              <p className="muted small">Scan QR dari WhatsApp → Perangkat tertaut → Tautkan perangkat.</p>
+            </div>
+            <Button variant="secondary" icon={RefreshCw} onClick={refreshAll}>
+              Periksa status
+            </Button>
+          </div>
+          <div className="stack">
+            {waSessions.map((s) => {
+              const ready = s.status === 'ready' || s.status === 'AUTHENTICATED';
+              const showingQr = waQr?.sessionId === s.id;
+              return (
+                <div key={s.id} className="stack" style={{ padding: '12px 0', borderTop: '1px solid var(--line, #e5e7eb)' }}>
+                  <div className="flex wrap" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                    <div className="flex wrap" style={{ alignItems: 'center', gap: 10 }}>
+                      <strong>{s.name}</strong>
+                      <Badge color={ready ? 'teal' : 'amber'}>{s.status || 'created'}</Badge>
+                      {(s.phoneName || s.phoneNumber) && (
+                        <span className="muted small">{[s.phoneName, s.phoneNumber].filter(Boolean).join(' · ')}</span>
+                      )}
+                    </div>
+                    <div className="flex wrap" style={{ gap: 8 }}>
+                      {!ready && (
+                        <Button
+                          variant="secondary"
+                          icon={QrCode}
+                          loading={showingQr && waQr.loading}
+                          onClick={() => loadWaQr(s.id)}
+                        >
+                          {showingQr ? 'Muat ulang QR' : 'Tampilkan QR'}
+                        </Button>
+                      )}
+                      <Button
+                        variant="danger"
+                        icon={Trash2}
+                        loading={busy === `wa-del-${s.id}`}
+                        onClick={() => deleteWaSession(s.id)}
+                      >
+                        Hapus
+                      </Button>
+                    </div>
+                  </div>
+                  {showingQr && !ready && (
+                    <div style={{ paddingTop: 8 }}>
+                      {waQr.loading ? (
+                        <p className="muted small">Mengambil QR code…</p>
+                      ) : waQr.code ? (
+                        <div className="stack" style={{ alignItems: 'flex-start', gap: 8 }}>
+                          <img
+                            src={waQr.code}
+                            alt={`QR WhatsApp ${s.name}`}
+                            style={{ width: 220, height: 220, borderRadius: 8, border: '1px solid var(--line, #e5e7eb)', background: '#fff' }}
+                          />
+                          <p className="muted small">Jika QR kedaluwarsa, klik <strong>Muat ulang QR</strong>. Setelah scan, klik <strong>Periksa status</strong>.</p>
+                        </div>
+                      ) : (
+                        <Notice tone="amber">{waQr.error}</Notice>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </Panel>
       )}
 
