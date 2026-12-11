@@ -4,14 +4,59 @@ const SESSION_KEY = 'funnellens_session';
 let selectedAccountToken = null;
 let selectedAccountId = null;
 let selectedAccountRequest = null;
+let refreshPromise = null;
 
-function getToken() {
+function getSession() {
   try {
     const saved = typeof window !== 'undefined' ? window.localStorage.getItem(SESSION_KEY) : null;
-    return saved ? JSON.parse(saved)?.access_token || null : null;
+    return saved ? JSON.parse(saved) : null;
   } catch {
     return null;
   }
+}
+
+function getToken() {
+  return getSession()?.access_token || null;
+}
+
+export async function refreshSessionToken() {
+  if (refreshPromise) return refreshPromise;
+  const current = getSession();
+  if (!current?.refresh_token) return null;
+
+  refreshPromise = (async () => {
+    try {
+      const res = await request(apiUrl('/api/auth/refresh').toString(), {
+        method: 'POST',
+        body: JSON.stringify({ refreshToken: current.refresh_token }),
+      });
+      const tokenObj = res?.token || res?.data?.token;
+      const tokenStr = typeof tokenObj === 'string' ? tokenObj : tokenObj?.key;
+      if (!tokenStr) throw new Error('Invalid refresh response');
+
+      const nextSession = {
+        ...current,
+        access_token: tokenStr,
+        refresh_token: res?.refreshToken || tokenObj?.refreshToken || current.refresh_token,
+        token_exp: tokenObj?.exp || current.token_exp || null,
+      };
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
+        window.dispatchEvent(new CustomEvent('funnellens:session-updated', { detail: nextSession }));
+      }
+      return nextSession.access_token;
+    } catch (err) {
+      if (err?.status === 401 && typeof window !== 'undefined') {
+        window.localStorage.removeItem(SESSION_KEY);
+        window.dispatchEvent(new Event('funnellens:session-expired'));
+      }
+      throw err;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 function apiUrl(path) {
@@ -115,7 +160,21 @@ export async function apiRequest(path, options = {}) {
     url.searchParams.set('accountId', await getSelectedAccountId(token));
   }
 
-  const result = await request(url.toString(), options, token);
+  let result;
+  try {
+    result = await request(url.toString(), options, token);
+  } catch (err) {
+    if (err?.status === 401 && url.pathname !== '/api/auth/refresh' && url.pathname !== '/api/auth/login') {
+      const nextToken = await refreshSessionToken();
+      if (nextToken) {
+        result = await request(url.toString(), options, nextToken);
+      } else {
+        throw err;
+      }
+    } else {
+      throw err;
+    }
+  }
 
   if ((url.pathname === '/api/meta/accounts/select' && method === 'POST')
     || (url.pathname === '/api/meta/connection' && method === 'DELETE')) {
@@ -137,13 +196,26 @@ export async function apiDownload(path, options = {}) {
     url.searchParams.set('accountId', await getSelectedAccountId(token));
   }
 
-  const response = await fetch(url.toString(), {
+  let response = await fetch(url.toString(), {
     ...options,
     headers: {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   });
+
+  if (response.status === 401) {
+    const nextToken = await refreshSessionToken();
+    if (nextToken) {
+      response = await fetch(url.toString(), {
+        ...options,
+        headers: {
+          authorization: `Bearer ${nextToken}`,
+          ...options.headers,
+        },
+      });
+    }
+  }
 
   if (!response.ok) {
     let result = null;

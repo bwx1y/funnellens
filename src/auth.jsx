@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { apiRequest } from './lib/supabase.js';
+import { apiRequest, refreshSessionToken } from './lib/supabase.js';
 
 const LOCAL_SESSION_KEY = 'funnellens_session';
+const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 
 const AuthContext = createContext(null);
 
@@ -19,7 +20,29 @@ export function AuthProvider({ children }) {
       }
     }
     setReady(true);
+
+    const onUpdated = (e) => {
+      if (e?.detail) setSession(e.detail);
+    };
+    const onExpired = () => {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+      setSession(null);
+    };
+    window.addEventListener('funnellens:session-updated', onUpdated);
+    window.addEventListener('funnellens:session-expired', onExpired);
+    return () => {
+      window.removeEventListener('funnellens:session-updated', onUpdated);
+      window.removeEventListener('funnellens:session-expired', onExpired);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!session?.refresh_token) return undefined;
+    const id = setInterval(() => {
+      refreshSessionToken().catch(() => {});
+    }, REFRESH_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [session?.refresh_token]);
 
   const value = useMemo(() => ({
     session,
@@ -79,8 +102,15 @@ export function AuthProvider({ children }) {
       }
     },
     signOut: async () => {
+      const refreshToken = session?.refresh_token;
       localStorage.removeItem(LOCAL_SESSION_KEY);
       setSession(null);
+      if (refreshToken) {
+        apiRequest('/api/auth/logout', {
+          method: 'POST',
+          body: JSON.stringify({ refreshToken }),
+        }).catch(() => {});
+      }
     },
   }), [session, ready]);
 
