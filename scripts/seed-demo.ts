@@ -3,6 +3,7 @@ import {Config} from "@/config";
 import {PasswordUtil} from "@shared/password";
 import {addDays} from "@shared/dates";
 import {REPLY_TYPES} from "@shared/audience";
+import {encrypt} from "@shared/crypto";
 
 const sql = postgres({
     host: Config.database.host,
@@ -16,6 +17,8 @@ const sql = postgres({
 const DEMO_TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const DEMO_ACCOUNT_ID = "act_demo_funnellens";
 const DEMO_USER_EMAIL = "demo@funnellens.test";
+const DEMO_WA_SESSION_ID = "00000000-0000-4000-8000-000000000010";
+const DEMO_WA_PHONE = "6281234567890";
 
 export async function seedDemo(client = sql): Promise<void> {
     console.log(`[db:seed] Seeding demo dataset into tenant "${DEMO_TENANT_ID}" and account "${DEMO_ACCOUNT_ID}"...`);
@@ -43,6 +46,12 @@ export async function seedDemo(client = sql): Promise<void> {
         on conflict (email) do nothing
     `;
 
+    // The admin may already exist under another id, so the Meta connection binds to whatever row
+    // actually holds the demo email instead of the id we would have inserted.
+    const [demoUser] = await client`
+        select id from users where email = ${DEMO_USER_EMAIL} limit 1
+    `;
+
     // 3. Ensure demo ad account
     await client`
         insert into ad_accounts (
@@ -68,6 +77,10 @@ export async function seedDemo(client = sql): Promise<void> {
     `;
 
     // 4. Clean up existing rows for act_demo_funnellens in FK order
+    await client`delete from wa_phone where tenant_id = ${DEMO_TENANT_ID}`;
+    await client`delete from wa_session where tenant_id = ${DEMO_TENANT_ID}`;
+    await client`delete from meta_connection where tenant_id = ${DEMO_TENANT_ID}`;
+    await client`delete from sync_runs where account_id = ${DEMO_ACCOUNT_ID}`;
     await client`
         delete from ad_insight_actions where insight_daily_id in (
             select id from ad_insights_daily where account_id = ${DEMO_ACCOUNT_ID}
@@ -606,6 +619,106 @@ export async function seedDemo(client = sql): Promise<void> {
         update insight_alerts
         set snoozed_until = now() + interval '24 hours'
         where account_id = ${DEMO_ACCOUNT_ID} and status = 'SNOOZED'
+    `;
+
+    // 13. Source evidence: sync runs, Meta connection, WhatsApp session + phone.
+    // `/api/sources` reports "connected" only from a stored credential plus completed evidence, so the
+    // demo workspace needs both halves of each pair. Timestamps are relative to `now()` to keep the
+    // workspace looking alive whenever the seed is re-run; the failed run predates the last success, so
+    // it stays history instead of surfacing as a current error.
+    await client`
+        insert into sync_runs (
+            account_id, resource, started_at, finished_at, status, rows_upserted, rows_skipped,
+            range_since, range_until, error
+        )
+        values
+            (
+                ${DEMO_ACCOUNT_ID},
+                'master',
+                now() - interval '2 hours',
+                now() - interval '110 minutes',
+                'SUCCESS',
+                28,
+                0,
+                null,
+                null,
+                null
+            ),
+            (
+                ${DEMO_ACCOUNT_ID},
+                'insights',
+                now() - interval '1 hour',
+                now() - interval '50 minutes',
+                'SUCCESS',
+                693,
+                0,
+                '2026-09-24',
+                '2026-11-25',
+                null
+            ),
+            (
+                ${DEMO_ACCOUNT_ID},
+                'insights',
+                now() - interval '2 days',
+                now() - interval '2 days' + interval '4 minutes',
+                'FAILED',
+                null,
+                null,
+                '2026-09-24',
+                '2026-11-25',
+                'Meta Graph API rate limit (code 17)'
+            )
+    `;
+
+    // Mirrors what `AdAccountRepository.recordSyncOutcome` writes after a run.
+    await client`
+        update ad_accounts
+        set last_sync_at = now() - interval '50 minutes', last_sync_error = null
+        where id = ${DEMO_ACCOUNT_ID}
+    `;
+
+    // The token is stored exactly like the OAuth callback stores it: AES-256-GCM ciphertext, so every
+    // read through `MetaConnectionRepository` decrypts to the placeholder below.
+    await client`
+        insert into meta_connection (
+            user_id, tenant_id, meta_user_id, meta_user_name, access_token, refresh_token,
+            token_refreshed_at, scopes, expires_at
+        )
+        values (
+            ${demoUser.id},
+            ${DEMO_TENANT_ID},
+            'demo_meta_user_1001',
+            'Demo Meta User',
+            ${encrypt("demo-meta-access-token")},
+            null,
+            now(),
+            ${["ads_read", "ads_management", "business_management", "read_insights"]},
+            now() + interval '60 days'
+        )
+    `;
+
+    await client`
+        insert into wa_session (id, tenant_id, name, phone_number, phone_name, status)
+        values (
+            ${DEMO_WA_SESSION_ID},
+            ${DEMO_TENANT_ID},
+            'Demo WhatsApp Session',
+            ${DEMO_WA_PHONE},
+            'FunnelLens Demo',
+            'ready'
+        )
+    `;
+
+    await client`
+        insert into wa_phone (tenant_id, account_id, session_id, channel, phone, phone_name)
+        values (
+            ${DEMO_TENANT_ID},
+            ${DEMO_ACCOUNT_ID},
+            ${DEMO_WA_SESSION_ID},
+            'OPENWA',
+            ${DEMO_WA_PHONE},
+            'FunnelLens Demo'
+        )
     `;
 
     console.log("[db:seed] ✓ Dataset parity demo berhasil dibuat.");

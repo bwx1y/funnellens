@@ -108,6 +108,23 @@ describe.skipIf(!dbUp)("Seed parity golden test", () => {
         expect(data.timed.medianSeconds).toBe(1440);
     });
 
+    it("reports both sources as connected from seeded credentials and sync evidence", async () => {
+        const response = await app.handle(new Request("http://localhost/api/sources", {headers}));
+        expect(response.status).toBe(200);
+
+        const data = await readData<{sources: {key: string; status: string; lastSyncAt: string | null; lastError: string | null}[]}>(response);
+        const meta = data.sources.find((source) => source.key === "meta");
+        const whatsapp = data.sources.find((source) => source.key === "whatsapp");
+
+        // `simulation` would mean the credential exists but no run ever completed: the seed ships both.
+        expect(meta?.status).toBe("connected");
+        expect(meta?.lastSyncAt).not.toBeNull();
+        // The seeded FAILED run predates the last success, so it must not surface as a current error.
+        expect(meta?.lastError).toBeNull();
+        expect(whatsapp?.status).toBe("connected");
+        expect(whatsapp?.lastSyncAt).not.toBeNull();
+    });
+
     it("locks active alerts and badge count", async () => {
         const response = await app.handle(new Request(
             `http://localhost/api/alerts?accountId=${DEMO_ACCOUNT_ID}&status=active`,
