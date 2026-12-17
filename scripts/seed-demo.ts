@@ -1247,6 +1247,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             messages.push({
                 lead_id: leadId,
                 wamid: `wamid_bulk_in_${i}`,
+                context_wamid: null,
                 direction: "INBOUND",
                 sender_role: "LEAD",
                 body: details.firstMessage,
