@@ -74,13 +74,14 @@ bun run db:push
 # Atau generate file migrasi SQL ke src/infra/database/migration/
 bun run db:generate
 
-# Seed dataset demo deterministik (membuat tenant & akun demo terpisah)
+# Seed dataset demo bervariasi (membuat tenant & akun demo terpisah)
 # Default: dataset bulk ±1,38 juta baris untuk seluruh 44 tabel demo
 bun run db:seed
 ```
 
-`seedDemo(client, {scale: "parity"})` tetap menghasilkan dataset kecil yang dikunci
-`tests/integration/seed-parity.test.ts`; `bun run db:seed` memakai `scale: "bulk"`.
+`seedDemo(client, {scale: "parity"})` tetap menghasilkan dataset kecil deterministik yang dikunci
+`tests/integration/seed-parity.test.ts`; `bun run db:seed` memakai `scale: "bulk"` dengan jumlah tetap
+namun atribut acak baru pada setiap pengisian.
 
 4. Jalankan aplikasi:
 ```bash

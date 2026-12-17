@@ -883,6 +883,34 @@ const BULK_GROUPS: BulkGroup[] = [
     {key: "web_checkout", name: "Website Checkout", objective: "OUTCOME_SALES", channel: "web"},
 ];
 
+const BULK_CAMPAIGN_ANGLES = ["UGC", "Promo", "Problem-Solution", "Social Proof", "Tutorial", "Seasonal", "Bundle", "Testimonial"] as const;
+const BULK_CREATIVE_NAMES = [
+    "Review pelanggan", "Demo produk", "Unboxing", "Before-after", "Cara pakai", "Testimoni", "Perbandingan",
+    "Promo bundling", "Cerita kreator", "FAQ produk", "Daily routine", "Social proof", "Limited offer",
+    "Tutorial singkat", "Katalog produk", "Problem-solution", "Live selling", "Tips ahli", "Promo musiman",
+    "UGC experience",
+] as const;
+const BULK_LEAD_FIRST_NAMES = ["Ayu", "Budi", "Citra", "Dimas", "Eka", "Fitri", "Gilang", "Hana", "Indra", "Joko", "Kartika", "Laras", "Made", "Nadia", "Putra", "Rani"] as const;
+const BULK_LEAD_LAST_NAMES = ["Saputra", "Pratama", "Wijaya", "Lestari", "Permata", "Santoso", "Putri", "Nugraha", "Hidayat", "Kusuma", "Ananda", "Utami"] as const;
+const BULK_LEAD_MESSAGES = [
+    "Halo, saya mau tanya produknya", "Bisa minta info harga?", "Apakah masih ada promo?", "Saya tertarik dengan produk ini",
+    "Boleh kirim detail dan cara pesan?", "Ada pilihan warna lain?", "Kalau beli beberapa ada diskon?",
+    "Saya lihat iklannya, mau konsultasi dulu", "Pengirimannya ke luar kota bisa?", "Mau pesan, stoknya tersedia?",
+] as const;
+const BULK_EXPLANATION_METRICS = ["CTR", "ROAS", "CPA", "frekuensi", "konversi", "biaya per hasil"] as const;
+
+function randomInt(min: number, max: number): number {
+    return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+function randomFloat(min: number, max: number): number {
+    return min + Math.random() * (max - min);
+}
+
+function pick<T>(values: readonly T[]): T {
+    return values[randomInt(0, values.length - 1)];
+}
+
 const BULK_ALERT_RULES = [
     "creative_fatigue",
     "critical_drop_conversion",
@@ -925,27 +953,22 @@ const BULK_BREAKDOWNS = [
     {platform: "messenger", position: "messenger", device: "all"},
 ] as const;
 
-/** 30% HOT, 40% WARM, 30% COLD — the shape every dashboard reads its distribution from. */
-function leadTemperature(i: number): "HOT" | "WARM" | "COLD" {
-    if (i % 10 < 3) return "HOT";
-    return i % 10 < 7 ? "WARM" : "COLD";
+function leadTemperature(): "HOT" | "WARM" | "COLD" {
+    const percentile = randomInt(1, 100);
+    return percentile <= 30 ? "HOT" : percentile <= 70 ? "WARM" : "COLD";
 }
 
-function leadStage(i: number): "CLOSING" | "QUALIFIED" | "REPLIED" | "CHAT_STARTED" {
-    const temperature = leadTemperature(i);
-    if (temperature === "HOT") return i % 2 === 1 ? "CLOSING" : "QUALIFIED";
-    return temperature === "WARM" ? "REPLIED" : "CHAT_STARTED";
+function leadStage(temperature: "HOT" | "WARM" | "COLD", hasReply: boolean): "CLOSING" | "QUALIFIED" | "REPLIED" | "CHAT_STARTED" {
+    if (!hasReply) return "CHAT_STARTED";
+    if (temperature === "HOT") return randomInt(1, 100) <= 65 ? "CLOSING" : "QUALIFIED";
+    return "REPLIED";
 }
 
-/** 900..2699 seconds, spread across every response bucket without ever being random. */
-function leadDelaySeconds(i: number): number {
-    return 900 + ((i * 37) % 1800);
-}
 
 /**
- * Fills every table the demo touches with a deterministic multi-year dataset: 24 campaigns, 480 ads,
- * 730 days of insights, 10 000 leads, billing history and audits. Every value derives from the loop
- * index, so two runs produce the same numbers, and no table is ever held in memory at once.
+ * Fills every table the demo touches with a varied multi-year dataset: 24 campaigns, 480 ads,
+ * 730 days of insights, 10 000 leads, billing history and audits. Counts stay stable; generated
+ * attributes vary on every run, and no table is ever held in memory at once.
  */
 async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     const startedAt = Date.now();
@@ -977,7 +1000,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             bulkCampaigns.push({
                 id: campaignId,
                 account_id: DEMO_ACCOUNT_ID,
-                name: `${group.name} ${c + 1}`,
+                name: `${group.name} ${c + 1} ${pick(BULK_CAMPAIGN_ANGLES)}`,
                 objective: group.objective,
                 status: "ACTIVE",
             });
@@ -996,8 +1019,8 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             for (let k = 0; k < BULK.creativesPerCampaign; k++) {
                 const creativeId = `cr_bulk_${group.key}_${c}_${k}`;
                 const adId = `ad_${creativeId}`;
-                const adSetId = `adset_bulk_${group.key}_${c}_${k % BULK.adSetsPerCampaign}`;
-                const isVideo = k % 4 !== 0;
+                const adSetId = `adset_bulk_${group.key}_${c}_${randomInt(0, BULK.adSetsPerCampaign - 1)}`;
+                const isVideo = randomInt(1, 100) <= 65;
 
                 bulkCreatives.push({
                     id: creativeId,
@@ -1012,9 +1035,9 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 bulkCreativeRows.push({
                     id: creativeId,
                     account_id: DEMO_ACCOUNT_ID,
-                    name: `cr_bulk_${k + 1}`,
+                    name: `${pick(BULK_CREATIVE_NAMES)} ${c + 1}-${k + 1}`,
                     object_type: isVideo ? "VIDEO" : "IMAGE",
-                    video_length_seconds: isVideo ? 15 + (k % 3) * 5 : null,
+                    video_length_seconds: isVideo ? pick([6, 10, 15, 20, 30, 45, 60, 90, 120]) : null,
                 });
                 bulkAds.push({
                     id: adId,
@@ -1022,7 +1045,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                     campaign_id: campaignId,
                     adset_id: adSetId,
                     creative_id: creativeId,
-                    name: `Ad ${creativeId}`,
+                    name: `${pick(BULK_CAMPAIGN_ANGLES)} ${group.name} ${c + 1}-${k + 1}`,
                     status: "ACTIVE",
                 });
             }
@@ -1045,10 +1068,9 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
         const actionsByAd = new Map<string, {action_type: string; count: number; value_minor: number | null}[]>();
 
         for (const creative of bulkCreatives) {
-            const seed = dayIdx * 31 + creative.creativeIndex * 7 + creative.campaignIndex * 13 + creative.groupIndex * 101;
-            const impressions = 800 + (seed % 700);
-            const clicks = Math.max(1, Math.round(impressions * (0.015 + (creative.creativeIndex % 5) * 0.006)));
-            const reach = Math.round(impressions * 0.78);
+            const impressions = randomInt(500, 30_000);
+            const clicks = Math.max(1, Math.round(impressions * randomFloat(0.002, 0.14)));
+            const reach = Math.max(1, Math.round(impressions / randomFloat(1.1, 2.8)));
 
             insights.push({
                 account_id: DEMO_ACCOUNT_ID,
@@ -1061,12 +1083,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 attribution_window: "7d_click",
                 currency: "IDR",
                 currency_offset: 100,
-                spend_minor: 35_000 + (seed % 55_000),
+                spend_minor: Math.round((impressions / 1_000) * randomInt(25_000, 120_000)),
                 impressions,
                 reach,
                 frequency: impressions / reach,
                 clicks,
-                inline_link_clicks: Math.round(clicks * 0.8),
+                inline_link_clicks: Math.min(clicks, Math.round(clicks * randomFloat(0.55, 0.98))),
                 ctr: clicks / impressions,
             });
 
@@ -1075,15 +1097,20 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 creative.channel === "wa"
                     ? [{
                         action_type: "onsite_conversion.messaging_conversation_started_7d",
-                        count: 1 + (seed % 3),
+                        count: Math.max(1, Math.round(clicks * randomFloat(0.08, 0.35))),
                         value_minor: null,
                     }]
-                    : [
-                        {action_type: "landing_page_view", count: 18 + (seed % 12), value_minor: null},
-                        {action_type: "view_content", count: 14 + (seed % 9), value_minor: null},
-                        {action_type: "add_to_cart", count: 5 + (seed % 6), value_minor: null},
-                        {action_type: "purchase", count: 2 + (seed % 3), value_minor: 250_000},
-                    ]
+                    : (() => {
+                        const landingViews = Math.max(1, Math.round(clicks * randomFloat(0.6, 0.98)));
+                        const contentViews = Math.max(1, Math.round(landingViews * randomFloat(0.55, 0.9)));
+                        const addToCarts = Math.max(1, Math.round(contentViews * randomFloat(0.1, 0.4)));
+                        return [
+                            {action_type: "landing_page_view", count: landingViews, value_minor: null},
+                            {action_type: "view_content", count: contentViews, value_minor: null},
+                            {action_type: "add_to_cart", count: addToCarts, value_minor: null},
+                            {action_type: "purchase", count: Math.max(1, Math.round(addToCarts * randomFloat(0.15, 0.5))), value_minor: randomInt(100_000, 2_000_000)},
+                        ];
+                    })()
             );
         }
 
@@ -1114,7 +1141,8 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
 
         for (const creative of bulkCreatives) {
             for (const breakdown of BULK_BREAKDOWNS) {
-                const seed = dayIdx * 17 + creative.creativeIndex * 11 + creative.campaignIndex * 5 + creative.groupIndex * 29;
+                const impressions = randomInt(20, 5_000);
+                const clicks = Math.round(impressions * randomFloat(0.005, 0.15));
                 breakdowns.push({
                     account_id: DEMO_ACCOUNT_ID,
                     level: "ad",
@@ -1128,10 +1156,10 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                     platform_position: breakdown.position,
                     impression_device: breakdown.device,
                     breakdown_hash: `${breakdown.platform}_${breakdown.position}_${breakdown.device}`,
-                    spend_minor: 8_000,
-                    impressions: 150 + (seed % 100),
-                    clicks: 8 + (seed % 7),
-                    inline_link_clicks: 6 + (seed % 5),
+                    spend_minor: randomInt(1_000, 250_000),
+                    impressions,
+                    clicks,
+                    inline_link_clicks: Math.min(clicks, Math.round(clicks * randomFloat(0.5, 0.95))),
                 });
             }
         }
@@ -1149,29 +1177,48 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
 
     for (let start = 0; start < BULK.leads; start += CHUNK_SIZE) {
         const batch: Record<string, unknown>[] = [];
+        const leadDetails = new Map<number, {
+            hasReply: boolean;
+            temperature: "HOT" | "WARM" | "COLD";
+            delaySeconds: number;
+            replyType: (typeof REPLY_TYPES)[number];
+            sentiment: (typeof SENTIMENTS)[number];
+            confidence: (typeof CONFIDENCE_LEVELS)[number];
+            firstMessage: string;
+            reassess: boolean;
+        }>();
 
         for (let i = start; i < Math.min(start + CHUNK_SIZE, BULK.leads); i++) {
-            const creative = waCreatives[i % waCreatives.length];
+            const creative = pick(waCreatives);
             const seenAt = new Date(leadBase + i * 60_000);
-            const hasReply = i % 10 < 6;
-            const temperature = leadTemperature(i);
+            const details = {
+                hasReply: randomInt(1, 100) <= 60,
+                temperature: leadTemperature(),
+                delaySeconds: randomInt(15, 86_400),
+                replyType: pick(REPLY_TYPES),
+                sentiment: pick(SENTIMENTS),
+                confidence: pick(CONFIDENCE_LEVELS),
+                firstMessage: pick(BULK_LEAD_MESSAGES),
+                reassess: randomInt(1, 100) <= 45,
+            };
+            leadDetails.set(i, details);
 
             batch.push({
                 account_id: DEMO_ACCOUNT_ID,
                 external_id: `ext_bulk_${i}`,
-                name: `Bulk Lead ${i + 1}`,
-                phone_masked: `62812****${String(i).padStart(4, "0")}`,
+                name: `${pick(BULK_LEAD_FIRST_NAMES)} ${pick(BULK_LEAD_LAST_NAMES)} #${i + 1}`,
+                phone_masked: `628${randomInt(11, 99)}****${String(i).padStart(4, "0")}`,
                 campaign_id: creative.campaignId,
                 adset_id: creative.adSetId,
                 ad_id: creative.adId,
                 creative_id: creative.id,
-                temperature,
-                stage: leadStage(i),
-                sentiment: SENTIMENTS[i % SENTIMENTS.length],
-                first_message: `Halo ${REPLY_TYPES[i % REPLY_TYPES.length]}`,
+                temperature: details.temperature,
+                stage: leadStage(details.temperature, details.hasReply),
+                sentiment: details.sentiment,
+                first_message: details.firstMessage,
                 first_seen_at: seenAt,
-                first_replied_at: hasReply ? new Date(seenAt.getTime() + leadDelaySeconds(i) * 1000) : null,
-                qualified_at: temperature === "HOT" ? seenAt : null,
+                first_replied_at: details.hasReply ? new Date(seenAt.getTime() + details.delaySeconds * 1000) : null,
+                qualified_at: details.temperature === "HOT" && details.hasReply ? seenAt : null,
                 created_at: seenAt,
                 updated_at: seenAt,
                 attribution_method: "ctwa_referral",
@@ -1192,20 +1239,17 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
         for (const row of inserted) {
             const i = Number(row.external_id.slice("ext_bulk_".length));
             const leadId = Number(row.id);
-            const temperature = leadTemperature(i);
+            const details = leadDetails.get(i)!;
+            const {temperature, hasReply, delaySeconds, replyType, sentiment} = details;
             const seenAt = new Date(leadBase + i * 60_000);
-            const hasReply = i % 10 < 6;
-            const delaySeconds = leadDelaySeconds(i);
             const repliedAt = hasReply ? new Date(seenAt.getTime() + delaySeconds * 1000) : null;
-            const replyType = REPLY_TYPES[i % REPLY_TYPES.length];
-            const sentiment = SENTIMENTS[i % SENTIMENTS.length];
 
             messages.push({
                 lead_id: leadId,
                 wamid: `wamid_bulk_in_${i}`,
                 direction: "INBOUND",
                 sender_role: "LEAD",
-                body: `Halo ${replyType}`,
+                body: details.firstMessage,
                 sent_at: seenAt,
                 replied_at: repliedAt,
                 pair_method: hasReply ? "reply" : null,
@@ -1237,7 +1281,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 lead_id: leadId,
                 level: temperature,
                 prior_level: null,
-                confidence: CONFIDENCE_LEVELS[i % CONFIDENCE_LEVELS.length],
+                confidence: details.confidence,
                 reason: "Seed assessment rule match",
                 event_at: seenAt,
                 applied: true,
@@ -1246,13 +1290,13 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 mood: sentiment,
             });
 
-            // Every even lead also carries the re-assessment that moved it out of COLD.
-            if (i % 2 === 0) {
+            // Some engaged leads carry a follow-up assessment to show level history.
+            if (details.reassess && temperature !== "COLD") {
                 assessments.push({
                     lead_id: leadId,
                     level: temperature,
                     prior_level: "COLD",
-                    confidence: CONFIDENCE_LEVELS[i % CONFIDENCE_LEVELS.length],
+                    confidence: details.confidence,
                     reason: "Seed assessment rule match",
                     event_at: new Date(seenAt.getTime() + 86_400_000),
                     applied: true,
@@ -1297,14 +1341,14 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     // 6. insight_alerts, plus one admin review per alert and one review by the first viewer for the
     //    newest 120. `entity_id` carries the index so the (account, rule_key, entity_id) key never collides.
     const alertRows = Array.from({length: BULK.alerts}, (_, i) => {
-        const status = i % 10 < 6 ? "ACTIVE" : i % 10 < 8 ? "DONE" : "SNOOZED";
-        const ruleKey = BULK_ALERT_RULES[i % BULK_ALERT_RULES.length];
-        const detectedAt = daysAgo(i % 30);
+        const status = pick(["ACTIVE", "DONE", "SNOOZED"] as const);
+        const ruleKey = pick(BULK_ALERT_RULES);
+        const detectedAt = daysAgo(randomInt(0, 90));
 
         return {
             account_id: DEMO_ACCOUNT_ID,
             rule_key: ruleKey,
-            level: (["CRITICAL", "WARNING", "INFO"] as const)[i % 3],
+            level: pick(["CRITICAL", "WARNING", "INFO"] as const),
             title: `${ruleKey} pada entitas ${i}`,
             entity_type: "ad",
             entity_id: `bulk_entity_${i}`,
@@ -1333,12 +1377,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     `;
 
     const reviewStatuses = ["active", "read", "done"] as const;
-    const reviewRows: Record<string, unknown>[] = alertIds.map((alertId, i) => ({
+    const reviewRows: Record<string, unknown>[] = alertIds.map((alertId) => ({
         tenant_id: DEMO_TENANT_ID,
         user_id: userId,
         alert_id: alertId,
-        status: reviewStatuses[i % reviewStatuses.length],
-        updated_at: daysAgo(i % 30),
+        status: pick(reviewStatuses),
+            updated_at: daysAgo(randomInt(0, 90)),
     }));
 
     for (let i = 0; i < Math.min(120, alertIds.length); i++) {
@@ -1372,17 +1416,21 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
 
     // 7. creative_tags: six per creative, one value per type.
     const tagRows: Record<string, unknown>[] = [];
+    const tagValuesByCreative = new Map<string, string[]>();
     for (const creative of bulkCreatives) {
-        BULK_TAG_TYPES.forEach((tagType, t) => {
-            const values = BULK_TAG_VALUES[tagType];
+        const creativeTags: string[] = [];
+        BULK_TAG_TYPES.forEach((tagType) => {
+            const tagValue = pick(BULK_TAG_VALUES[tagType]);
+            creativeTags.push(tagValue);
             tagRows.push({
                 creative_id: creative.id,
                 tag_type: tagType,
-                tag_value: values[creative.creativeIndex % values.length],
+                tag_value: tagValue,
                 source: "ai",
-                confidence: t % 2 === 0 ? 0.9 : 0.8,
+                confidence: randomFloat(0.55, 0.99),
             });
         });
+        tagValuesByCreative.set(creative.id, creativeTags);
     }
     await insertChunked((rows) => client`insert into creative_tags ${client(rows)}`, tagRows);
 
@@ -1405,8 +1453,8 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             model: "gemini-2.5-flash",
             state: "READY",
             source: "seed",
-            text: `Penjelasan seed untuk ${entityId}`,
-            facts: {metric: "ctr", value: 0.03},
+            text: `${entityId}: ${pick(BULK_EXPLANATION_METRICS)} ${pick(["meningkat", "stabil", "perlu dipantau", "menurun"] as const)} dibanding periode sebelumnya.`,
+            facts: {metric: pick(BULK_EXPLANATION_METRICS), value: randomFloat(0.005, 8)},
             evidence_ids: [],
         });
     };
@@ -1418,7 +1466,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     const trackingRows: Record<string, unknown>[] = [];
     for (let dayIdx = 0; dayIdx < BULK.insightDays; dayIdx++) {
         const date = addDays(BULK_SINCE, dayIdx);
-        const browserCount = 100 + (dayIdx % 50);
+        const browserCount = randomInt(10, 10_000);
 
         for (const eventName of BULK_TRACKING_EVENTS) {
             trackingRows.push({
@@ -1426,9 +1474,9 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 date,
                 event_name: eventName,
                 browser_count: browserCount,
-                server_count: browserCount - 2,
-                dedup_rate: 0.97,
-                match_quality: 8.5,
+                server_count: randomInt(0, Math.round(browserCount * 1.2)),
+                dedup_rate: randomFloat(0.5, 1),
+                match_quality: randomFloat(3, 10),
                 status: "NORMAL",
             });
         }
@@ -1442,9 +1490,9 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             account_id: DEMO_ACCOUNT_ID,
             pixel_id: `123456789012345${n}`,
             name: `Bulk Website Pixel ${n + 1}`,
-            capi_configured: true,
-            emq_avg: 8.5,
-            last_synced_at: hoursAgo(2),
+            capi_configured: randomInt(0, 1) === 1,
+            emq_avg: randomFloat(3, 10),
+            last_synced_at: hoursAgo(randomInt(1, 72)),
         }))
     );
 
@@ -1454,11 +1502,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
 
     for (let dayIdx = 0; dayIdx < BULK.insightDays; dayIdx++) {
         const date = addDays(BULK_SINCE, dayIdx);
-        const orders = 20 + (dayIdx % 15);
-        const metaPurchases = orders + ((dayIdx % 7) - 3);
+        const orders = randomInt(5, 100);
+        const metaPurchases = Math.max(0, orders + randomInt(-12, 12));
+        const averageOrderValue = randomInt(100_000, 2_000_000);
         const difference = metaPurchases - orders;
 
-        orderRows.push({account_id: DEMO_ACCOUNT_ID, date, orders, revenue_minor: orders * 250_000});
+        orderRows.push({account_id: DEMO_ACCOUNT_ID, date, orders, revenue_minor: orders * averageOrderValue});
         reconciliationRows.push({
             account_id: DEMO_ACCOUNT_ID,
             date,
@@ -1476,8 +1525,8 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     //     cursors that make a resumed sync demonstrable. Every failure is older than the newest success,
     //     so `/api/sources` reports history instead of a current error.
     const syncRunRows: Record<string, unknown>[] = Array.from({length: BULK.syncRuns}, (_, d) => {
-        const resource = ["insights", "master", "pixels"][d % 3];
-        const failed = resource === "pixels";
+        const resource = d < 3 ? (["insights", "master", "pixels"] as const)[d] : pick(["insights", "master", "pixels"] as const);
+        const failed = d >= 3 && randomInt(1, 10) <= 2;
         const startedAt = daysAgo(d + 3);
 
         return {
@@ -1486,8 +1535,8 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             started_at: startedAt,
             finished_at: new Date(startedAt.getTime() + 300_000),
             status: failed ? "FAILED" : "SUCCESS",
-            rows_upserted: failed ? null : 500 + d,
-            rows_skipped: failed ? null : d % 4,
+            rows_upserted: failed ? null : randomInt(0, 5_000),
+            rows_skipped: failed ? null : randomInt(0, 250),
             range_since: resource === "insights" ? BULK_SINCE : null,
             range_until: resource === "insights" ? BULK_UNTIL : null,
             error: failed ? "Meta Graph API rate limit (code 17)" : null,
@@ -1506,12 +1555,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
         Array.from({length: BULK.stagingRows}, (_, i) => ({
             run_id: Number(runningRun.id),
             row_index: i,
-            kind: i % 2 === 0 ? "insight" : "action",
+            kind: pick(["insight", "action"] as const),
             payload: {
-                adId: bulkCreatives[i % bulkCreatives.length].adId,
-                date: addDays(BULK_UNTIL, -(i % BULK.insightDays)),
-                spendMinor: 1_000 + i,
-                impressions: 100,
+                adId: pick(bulkCreatives).adId,
+                date: addDays(BULK_UNTIL, -randomInt(0, BULK.insightDays - 1)),
+                spendMinor: randomInt(1_000, 1_000_000),
+                impressions: randomInt(100, 50_000),
             },
         }))
     );
@@ -1715,10 +1764,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     }
 
     const reservationStates = ["PENDING", "DISPATCHED", "SETTLED", "RELEASED"] as const;
+    const reservationDetails = new Map<number, {state: (typeof reservationStates)[number]; reservedUnits: number}>();
     const reservationRows = Array.from({length: BULK.reservations}, (_, i) => {
-        const state = reservationStates[i % reservationStates.length];
-        const reservedUnits = 1 + (i % 3);
-        const createdAt = daysAgo(i % 20);
+        const state = pick(reservationStates);
+        const reservedUnits = randomInt(1, 10);
+        const createdAt = daysAgo(randomInt(0, 90));
+        reservationDetails.set(i, {state, reservedUnits});
 
         return {
             organization_id: DEMO_ORGANIZATION_ID,
@@ -1744,12 +1795,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
         (rows) => client`insert into reservation_allocations ${client(rows)}`,
         insertedReservations.map((reservation) => {
             const i = Number(reservation.logical_job_id.slice("demo:job:".length));
-            const reservedQty = 1 + (i % 3);
+            const {state, reservedUnits} = reservationDetails.get(i)!;
             return {
                 reservation_id: reservation.id,
                 grant_id: grantIds.get("demo:aud:included")!,
-                reserved_qty: reservedQty,
-                settled_qty: reservationStates[i % reservationStates.length] === "SETTLED" ? reservedQty : 0,
+                reserved_qty: reservedUnits,
+                settled_qty: state === "SETTLED" ? reservedUnits : 0,
             };
         })
     );
@@ -1761,11 +1812,11 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             event_key: `demo:usage:${i}`,
             organization_id: DEMO_ORGANIZATION_ID,
             workspace_id: DEMO_TENANT_ID,
-            resource: i % 2 === 0 ? "AUDIENCE_UNIT" : "CREATIVE_SLOT",
-            type: usageTypes[i % usageTypes.length],
-            quantity: 1 + (i % 3),
-            reason: `Seed usage event ${i}`,
-            created_at: daysAgo(i % 30),
+            resource: pick(["AUDIENCE_UNIT", "CREATIVE_SLOT"] as const),
+            type: pick(usageTypes),
+            quantity: randomInt(1, 20),
+            reason: `Seed usage event ${i}: ${pick(["campaign sync", "manual adjustment", "creative analysis", "lead processing"] as const)}`,
+            created_at: daysAgo(randomInt(0, 90)),
         }))
     );
 
@@ -1790,9 +1841,9 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     await insertChunked(
         (rows) => client`insert into cost_ledger ${client(rows)}`,
         Array.from({length: BULK.costRows}, (_, i) => {
-            const inputTokens = 1_000 + (i % 2_000);
-            const outputTokens = 200 + (i % 400);
-            const failed = i % 10 === 0;
+            const inputTokens = randomInt(100, 20_000);
+            const outputTokens = randomInt(50, 5_000);
+            const failed = randomInt(1, 100) <= 12;
 
             return {
                 organization_id: DEMO_ORGANIZATION_ID,
@@ -1803,7 +1854,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 output_tokens: outputTokens,
                 status: failed ? "FAILED" : "SUCCESS",
                 cost_microusd: estimateCostMicroUsd(inputTokens, outputTokens),
-                latency_ms: 800 + (i % 2_000),
+                latency_ms: randomInt(100, 15_000),
                 error_message: failed ? "Provider timeout" : null,
                 created_at: daysAgo(i % 30),
             };
@@ -1818,9 +1869,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             analysis_type: "creative",
             policy_version: "v1",
             result_ref: {
-                tags: BULK_TAG_TYPES.map(
-                    (tagType) => BULK_TAG_VALUES[tagType][creative.creativeIndex % BULK_TAG_VALUES[tagType].length]
-                ),
+                tags: tagValuesByCreative.get(creative.id)!,
             },
         }))
     );
@@ -1857,13 +1906,13 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     const exportReports = ["creatives", "audience", "summary", "alerts"] as const;
     await insertChunked(
         (rows) => client`insert into export_audit ${client(rows)}`,
-        Array.from({length: BULK.exportAudits}, (_, i) => ({
+        Array.from({length: BULK.exportAudits}, () => ({
             tenant_id: DEMO_TENANT_ID,
             user_id: userId,
-            report: exportReports[i % exportReports.length],
-            filter: {since: "2026-10-27", until: BULK_UNTIL},
-            row_count: 100 + i,
-            created_at: daysAgo(i % 30),
+            report: pick(exportReports),
+            filter: {since: addDays(BULK_UNTIL, -randomInt(7, 180)), until: BULK_UNTIL},
+            row_count: randomInt(0, 100_000),
+            created_at: daysAgo(randomInt(0, 90)),
         }))
     );
 
