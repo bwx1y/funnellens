@@ -1309,6 +1309,7 @@ th { color: var(--body); }
 .intel-metric { display: grid; align-content: start; gap: 7px; min-width: 0; padding: 15px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); }
 .intel-metric > span { color: var(--muted); font-size: .76rem; font-weight: 600; }
 .intel-metric > strong { color: #14213a; font-family: 'IBM Plex Mono', monospace; font-size: clamp(1.05rem, 1.8vw, 1.4rem); overflow-wrap: anywhere; }
+.intel-metric.is-text > strong { font-family: inherit; font-size: .96rem; font-weight: 700; line-height: 1.4; overflow-wrap: break-word; }
 .intel-metric > small { color: var(--muted); font-size: .7rem; }
 .intel-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .intel-panels .intel-metrics { grid-template-columns: 1fr; }

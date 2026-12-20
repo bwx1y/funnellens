@@ -75,11 +75,23 @@ function RequestFeedback({ loading, error }) {
   );
 }
 
+function formatTransition(value) {
+  if (!value) return 'Belum terukur';
+  return String(value)
+    .split(/\s*(?:->|→)\s*/)
+    .map(part => {
+      const cleaned = part.trim().replace(/_/g, ' ');
+      return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : '';
+    })
+    .filter(Boolean)
+    .join(' → ');
+}
+
 function Metrics({ items }) {
   return (
     <div className="intel-metrics">
       {items.map(item => (
-        <div className="intel-metric" key={item.label}>
+        <div className={`intel-metric${item.isText ? ' is-text' : ''}`} key={item.label}>
           <span>{item.label}</span>
           <strong>{item.value ?? '—'}</strong>
           {item.detail && <small>{item.detail}</small>}
@@ -144,7 +156,7 @@ export function LeakagePage() {
       {data && (
         <>
           <Metrics items={[
-            { label: 'Transisi', value: data.transition || 'Belum terukur' },
+            { label: 'Transisi', value: formatTransition(data.transition), isText: true },
             { label: 'Rasio saat ini', value: percent(data.rate) },
             { label: 'Baseline', value: percent(data.baseline) },
             { label: 'Perkiraan gap', value: number(data.estimatedGap), detail: data.severity || 'Tidak ada level risiko terukur' },
@@ -174,7 +186,7 @@ export function LeakagePage() {
                 rowKey={row => `${row.since}-${row.until}`}
                 columns={[
                   { key: 'label', label: 'Periode' },
-                  { key: 'transition', label: 'Transisi' },
+                  { key: 'transition', label: 'Transisi', render: row => formatTransition(row.transition) },
                   { key: 'rate', label: 'Rasio', render: row => percent(row.rate) },
                   { key: 'deltaPp', label: 'Perubahan', render: row => row.deltaPp == null ? '—' : `${number(row.deltaPp)} pp` },
                   { key: 'severity', label: 'Status', render: row => row.severity ? <Badge color={row.severity === 'CRITICAL' ? 'amber' : 'blue'}>{row.severity}</Badge> : '—' },
