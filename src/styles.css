@@ -1326,13 +1326,13 @@ th { color: var(--body); }
 .dashboard-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .dashboard-legend i { width: 8px; height: 8px; border-radius: 50%; background: #3975ec; }
 .dashboard-legend i.previous { background: #b9c9dc; }
-.conversion-chart { display: flex; align-items: flex-end; justify-content: space-around; gap: 12px; min-height: 190px; padding: 8px 4px 0; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, #e8eef5 48px); }
-.conversion-column { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; color: var(--body); text-align: center; }
+.conversion-chart { display: flex; overflow-x: auto; align-items: flex-end; justify-content: flex-start; gap: 10px; min-height: 190px; padding: 8px 6px 6px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, #e8eef5 48px); }
+.conversion-column { display: flex; min-width: 56px; flex: 1 0 56px; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; color: var(--body); text-align: center; }
 .conversion-column:hover { color: var(--blue); }
 .conversion-bars { display: flex; align-items: flex-end; justify-content: center; gap: 4px; height: 125px; width: 100%; }
-.conversion-bars i { width: min(22px, 30%); min-height: 2px; border-radius: 4px 4px 0 0; background: #3975ec; }
+.conversion-bars i { width: min(24px, 60%); min-height: 2px; border-radius: 4px 4px 0 0; background: #3975ec; }
 .conversion-bars i.previous { background: #b9c9dc; }
-.conversion-column strong { font-family: 'IBM Plex Mono', monospace; font-size: .76rem; }
+.conversion-column strong { font-family: 'IBM Plex Mono', monospace; font-size: .74rem; white-space: nowrap; }
 .conversion-column > span { overflow: hidden; width: 100%; color: var(--muted); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
 .funnel-readouts { display: grid; gap: 10px; margin: 4px 0 13px; }
 .funnel-readouts > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }

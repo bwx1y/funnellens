@@ -38,7 +38,10 @@ export default function Overview() {
   const totalClicks = kpis.clicks?.value;
   const totalLeads = kpis.leads?.value;
   const clickToLead = totalClicks ? totalLeads / totalClicks : 0;
-  const maxLeads = Math.max(...campaigns.map(c => c.leads || 0), 0);
+  const topLeadCampaigns = [...campaigns]
+    .sort((a, b) => (b.leads || 0) - (a.leads || 0))
+    .slice(0, 6);
+  const maxLeads = Math.max(...topLeadCampaigns.map(c => c.leads || 0), 0);
   const dailyRows = summary?.series?.current || [];
   const maxClicks = Math.max(...dailyRows.map(row => row.clicks || 0), 0);
 
@@ -75,12 +78,17 @@ export default function Overview() {
       ) : (
         <div className="dashboard-analytics">
           <Panel className="dashboard-panel dashboard-conversion">
-            <SectionHead title="Lead per campaign" caption="Dari data Meta Ads"/>
+            <SectionHead title="Lead per campaign" caption={campaigns.length > 6 ? '6 campaign teratas · Meta Ads' : 'Dari data Meta Ads'}/>
             <div className="conversion-chart">
-              {campaigns.map(row => {
+              {topLeadCampaigns.map(row => {
                 const leads = row.leads || 0;
                 return (
-                  <Link className="conversion-column" key={row.campaignId} to={`/app/campaigns?select=${row.campaignId}`}>
+                  <Link
+                    className="conversion-column"
+                    key={row.campaignId}
+                    to={`/app/campaigns?select=${row.campaignId}`}
+                    title={`${row.name}: ${number(leads)} lead`}
+                  >
                     <div className="conversion-bars">
                       <i style={{ height: `${maxLeads ? (leads / maxLeads) * 100 : 0}%` }}/>
                     </div>
