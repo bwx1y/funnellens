@@ -12,6 +12,20 @@ export default function Overview() {
   const [summary, setSummary] = useState(null);
   const [insights, setInsights] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [leadTooltip, setLeadTooltip] = useState(null);
+  const [clickTooltip, setClickTooltip] = useState(null);
+
+  const showChartTooltip = (setter, title, value, event) => {
+    const col = event.currentTarget;
+    const panel = col.closest('.dashboard-panel');
+    if (!panel) return;
+    const colRect = col.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const rawX = colRect.left - panelRect.left + colRect.width / 2;
+    const x = Math.max(88, Math.min(panelRect.width - 88, rawX));
+    const y = colRect.top - panelRect.top;
+    setter({ title, value, x, y });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -79,15 +93,27 @@ export default function Overview() {
         <div className="dashboard-analytics">
           <Panel className="dashboard-panel dashboard-conversion">
             <SectionHead title="Lead per campaign" caption={campaigns.length > 6 ? '6 campaign teratas · Meta Ads' : 'Dari data Meta Ads'}/>
-            <div className="conversion-chart">
+            {leadTooltip && (
+              <div className="chart-tooltip" role="tooltip" style={{ left: `${leadTooltip.x}px`, top: `${leadTooltip.y}px` }}>
+                <div className="chart-tooltip-label">{leadTooltip.title}</div>
+                <div className="chart-tooltip-value">
+                  <span className="chart-tooltip-dot" aria-hidden="true"/>
+                  <span>{leadTooltip.value}</span>
+                </div>
+              </div>
+            )}
+            <div className="conversion-chart" onMouseLeave={() => setLeadTooltip(null)}>
               {topLeadCampaigns.map(row => {
                 const leads = row.leads || 0;
+                const valueText = `${number(leads)} lead`;
                 return (
                   <Link
                     className="conversion-column"
                     key={row.campaignId}
                     to={`/app/campaigns?select=${row.campaignId}`}
-                    title={`${row.name}: ${number(leads)} lead`}
+                    onMouseEnter={e => showChartTooltip(setLeadTooltip, row.name, valueText, e)}
+                    onFocus={e => showChartTooltip(setLeadTooltip, row.name, valueText, e)}
+                    onBlur={() => setLeadTooltip(null)}
                   >
                     <div className="conversion-bars">
                       <i style={{ height: `${maxLeads ? (leads / maxLeads) * 100 : 0}%` }}/>
@@ -115,13 +141,29 @@ export default function Overview() {
           <Panel className="dashboard-panel dashboard-trend">
             <SectionHead title="Distribusi klik" caption="Klik menurut campaign"/>
             <div className="trend-total"><strong>{number(totalClicks || 0)}</strong> klik periode ini</div>
-            <div className="daily-chart">
-              {dailyRows.map(row => (
-                <div className="daily-column" key={row.date} title={`${row.date}: ${number(row.clicks || 0)} klik`}>
-                  <i style={{ height: `${maxClicks ? ((row.clicks || 0) / maxClicks) * 100 : 0}%` }}/>
-                  <span>{row.date.slice(5)}</span>
+            {clickTooltip && (
+              <div className="chart-tooltip" role="tooltip" style={{ left: `${clickTooltip.x}px`, top: `${clickTooltip.y}px` }}>
+                <div className="chart-tooltip-label">{clickTooltip.title}</div>
+                <div className="chart-tooltip-value">
+                  <span className="chart-tooltip-dot" aria-hidden="true"/>
+                  <span>{clickTooltip.value}</span>
                 </div>
-              ))}
+              </div>
+            )}
+            <div className="daily-chart" onMouseLeave={() => setClickTooltip(null)}>
+              {dailyRows.map(row => {
+                const valueText = `${number(row.clicks || 0)} klik`;
+                return (
+                  <div
+                    className="daily-column"
+                    key={row.date}
+                    onMouseEnter={e => showChartTooltip(setClickTooltip, row.date, valueText, e)}
+                  >
+                    <i style={{ height: `${maxClicks ? ((row.clicks || 0) / maxClicks) * 100 : 0}%` }}/>
+                    <span>{row.date.slice(5)}</span>
+                  </div>
+                );
+              })}
             </div>
           </Panel>
         </div>
