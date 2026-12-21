@@ -11,5 +11,5 @@ COPY . .
 RUN chmod +x docker-entrypoint.sh && mkdir -p /app/log && chown -R bun:bun /app
 
 USER bun
-EXPOSE 3000
+EXPOSE 3001
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

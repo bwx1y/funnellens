@@ -8,10 +8,10 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      - "${PORT:-3001}:3001"
     environment:
       - NODE_ENV=${NODE_ENV:-development}
-      - PORT=3000
+      - PORT=3001
       - SECRET=${SECRET:-super_secret_default_key}
       - CORS=${CORS:-localhost}
       - DATABASE_HOST=postgres
@@ -31,10 +31,10 @@ services:
       - MAIL_FROM=${MAIL_FROM:-noreply@example.com}
       - OPEN_WA_URL=http://open_wa:2785
       - OPEN_WA_APP_KEY=${OPEN_WA_APP_KEY:-}
-      - OPEN_WA_WEBHOOK_URL=${OPEN_WA_WEBHOOK_URL:-http://host.docker.internal:3000/api/wa/webhook}
+      - OPEN_WA_WEBHOOK_URL=${OPEN_WA_WEBHOOK_URL:-http://host.docker.internal:3001/api/wa/webhook}
       - META_APP_ID=${META_APP_ID:-}
       - META_APP_SECRET=${META_APP_SECRET:-}
-      - META_REDIRECT_URI=${META_REDIRECT_URI:-http://localhost:3000/api/meta/oauth/callback}
+      - META_REDIRECT_URI=${META_REDIRECT_URI:-http://localhost:3001/api/meta/oauth/callback}
       - META_API_VERSION=${META_API_VERSION:-v21.0}
       - META_OAUTH_SCOPES=${META_OAUTH_SCOPES:-ads_read,ads_management}
       - GEMINI_API_KEYS=${GEMINI_API_KEYS:-}
@@ -42,7 +42,7 @@ services:
     volumes:
       - ./log:/app/log
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/healthz || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/healthz || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
