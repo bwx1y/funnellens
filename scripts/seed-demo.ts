@@ -2,6 +2,7 @@ import postgres, {type Sql} from "postgres";
 import {Config} from "@/config";
 import {PasswordUtil} from "@shared/password";
 import {addDays} from "@shared/dates";
+import {DEFAULT_SNAPSHOT_END} from "@shared/period";
 import {CONFIDENCE_LEVELS, REPLY_TYPES, SENTIMENTS} from "@shared/audience";
 import {encrypt} from "@shared/crypto";
 import {estimateCostMicroUsd, PLAN_V1} from "@/modules/billing/plan-catalog";
@@ -844,7 +845,7 @@ async function seedSourceEvidence(client: Sql, userId: string): Promise<void> {
         )
     `;
 
-    console.log("[db:seed] ✓ Dataset parity demo berhasil dibuat.");
+    console.log("[db:seed] ✓ Bukti sumber demo (Meta + WhatsApp) berhasil dibuat.");
 }
 
 const BULK = {
@@ -853,6 +854,7 @@ const BULK = {
     creativesPerCampaign: 20,
     insightDays: 730,
     breakdownDays: 90,
+    hourlyDays: 30,
     leads: 10_000,
     alerts: 240,
     viewers: 20,
@@ -911,6 +913,21 @@ function pick<T>(values: readonly T[]): T {
     return values[randomInt(0, values.length - 1)];
 }
 
+function bulkLeadSeenAt(index: number): Date {
+    const dayOffset = Math.floor(index * 90 / BULK.leads);
+    const dayStart = new Date(`${addDays(DEFAULT_SNAPSHOT_END, -dayOffset)}T00:00:00.000Z`);
+    return new Date(dayStart.getTime() + randomInt(0, 86_399) * 1000);
+}
+
+function bulkReplyDelaySeconds(index: number): number {
+    switch (index % 4) {
+        case 0: return randomInt(60, 899);
+        case 1: return randomInt(900, 3_599);
+        case 2: return randomInt(3_600, 14_399);
+        default: return randomInt(14_400, 86_400);
+    }
+}
+
 const BULK_ALERT_RULES = [
     "creative_fatigue",
     "critical_drop_conversion",
@@ -945,22 +962,26 @@ const BULK_TAG_VALUES: Record<(typeof BULK_TAG_TYPES)[number], string[]> = {
 };
 
 const BULK_BREAKDOWNS = [
-    {platform: "facebook", position: "feed", device: "all"},
-    {platform: "instagram", position: "feed", device: "all"},
-    {platform: "instagram", position: "story", device: "all"},
-    {platform: "facebook", position: "story", device: "all"},
-    {platform: "audience_network", position: "native", device: "all"},
-    {platform: "messenger", position: "messenger", device: "all"},
+    {platform: "facebook", position: "feed"},
+    {platform: "instagram", position: "feed"},
+    {platform: "instagram", position: "story"},
+    {platform: "facebook", position: "story"},
+    {platform: "audience_network", position: "native"},
+    {platform: "messenger", position: "messenger"},
 ] as const;
+const BULK_DEVICES = ["iphone", "android", "desktop"] as const;
 
 function leadTemperature(): "HOT" | "WARM" | "COLD" {
     const percentile = randomInt(1, 100);
     return percentile <= 30 ? "HOT" : percentile <= 70 ? "WARM" : "COLD";
 }
 
-function leadStage(temperature: "HOT" | "WARM" | "COLD", hasReply: boolean): "CLOSING" | "QUALIFIED" | "REPLIED" | "CHAT_STARTED" {
+function leadStage(temperature: "HOT" | "WARM" | "COLD", hasReply: boolean): "CLOSED" | "CLOSING" | "QUALIFIED" | "REPLIED" | "CHAT_STARTED" {
     if (!hasReply) return "CHAT_STARTED";
-    if (temperature === "HOT") return randomInt(1, 100) <= 65 ? "CLOSING" : "QUALIFIED";
+    if (temperature === "HOT") {
+        const roll = randomInt(1, 100);
+        return roll <= 20 ? "CLOSED" : roll <= 72 ? "CLOSING" : "QUALIFIED";
+    }
     return "REPLIED";
 }
 
@@ -978,6 +999,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
 
     // 1. Dimensions: 24 campaigns, 48 ad sets, 480 creatives and one ad per creative.
     interface BulkCreative {
+        ordinal: number;
         id: string;
         adId: string;
         campaignId: string;
@@ -1023,6 +1045,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 const isVideo = randomInt(1, 100) <= 65;
 
                 bulkCreatives.push({
+                    ordinal: bulkCreatives.length,
                     id: creativeId,
                     adId,
                     campaignId,
@@ -1137,12 +1160,37 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     // 3. ad_insights_breakdown_daily: the last 90 days across six placements.
     for (let dayIdx = BULK.insightDays - BULK.breakdownDays; dayIdx < BULK.insightDays; dayIdx++) {
         const date = addDays(BULK_SINCE, dayIdx);
+        const includeHourly = dayIdx >= BULK.insightDays - BULK.hourlyDays;
         const breakdowns: Record<string, unknown>[] = [];
 
         for (const creative of bulkCreatives) {
-            for (const breakdown of BULK_BREAKDOWNS) {
-                const impressions = randomInt(20, 5_000);
-                const clicks = Math.round(impressions * randomFloat(0.005, 0.15));
+            const breakdown = BULK_BREAKDOWNS[creative.ordinal % BULK_BREAKDOWNS.length];
+            const device = BULK_DEVICES[Math.floor(creative.ordinal / BULK_BREAKDOWNS.length) % BULK_DEVICES.length];
+            const impressions = randomInt(20, 5_000);
+            const clicks = Math.round(impressions * randomFloat(0.005, 0.15));
+            const spendMinor = randomInt(1_000, 250_000);
+            breakdowns.push({
+                account_id: DEMO_ACCOUNT_ID,
+                level: "ad",
+                entity_id: creative.adId,
+                campaign_id: creative.campaignId,
+                adset_id: creative.adSetId,
+                ad_id: creative.adId,
+                date,
+                attribution_window: "7d_click",
+                publisher_platform: breakdown.platform,
+                platform_position: breakdown.position,
+                impression_device: device,
+                hour_of_day: null,
+                breakdown_hash: `${breakdown.platform}_${breakdown.position}_${device}`,
+                spend_minor: spendMinor,
+                impressions,
+                clicks,
+                inline_link_clicks: Math.min(clicks, Math.round(clicks * randomFloat(0.5, 0.95))),
+            });
+
+            if (includeHourly) {
+                const hour = (creative.ordinal + dayIdx) % 24;
                 breakdowns.push({
                     account_id: DEMO_ACCOUNT_ID,
                     level: "ad",
@@ -1152,14 +1200,15 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                     ad_id: creative.adId,
                     date,
                     attribution_window: "7d_click",
-                    publisher_platform: breakdown.platform,
-                    platform_position: breakdown.position,
-                    impression_device: breakdown.device,
-                    breakdown_hash: `${breakdown.platform}_${breakdown.position}_${breakdown.device}`,
-                    spend_minor: randomInt(1_000, 250_000),
+                    publisher_platform: null,
+                    platform_position: null,
+                    impression_device: null,
+                    hour_of_day: hour,
+                    breakdown_hash: `hour_${hour}`,
+                    spend_minor: spendMinor,
                     impressions,
-                    clicks,
-                    inline_link_clicks: Math.min(clicks, Math.round(clicks * randomFloat(0.5, 0.95))),
+                    clicks: 0,
+                    inline_link_clicks: null,
                 });
             }
         }
@@ -1168,7 +1217,6 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     }
 
     // 4. leads with their messages, assessments and milestones, one batch at a time.
-    const leadBase = new Date("2026-11-20T10:00:00.000Z").getTime();
     const waCreatives = bulkCreatives.filter((creative) => creative.channel === "wa");
     let leadCount = 0;
     let messageCount = 0;
@@ -1178,6 +1226,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
     for (let start = 0; start < BULK.leads; start += CHUNK_SIZE) {
         const batch: Record<string, unknown>[] = [];
         const leadDetails = new Map<number, {
+            seenAt: Date;
             hasReply: boolean;
             temperature: "HOT" | "WARM" | "COLD";
             delaySeconds: number;
@@ -1190,11 +1239,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
 
         for (let i = start; i < Math.min(start + CHUNK_SIZE, BULK.leads); i++) {
             const creative = pick(waCreatives);
-            const seenAt = new Date(leadBase + i * 60_000);
+            const seenAt = bulkLeadSeenAt(i);
             const details = {
+                seenAt,
                 hasReply: randomInt(1, 100) <= 60,
                 temperature: leadTemperature(),
-                delaySeconds: randomInt(15, 86_400),
+                delaySeconds: bulkReplyDelaySeconds(i),
                 replyType: pick(REPLY_TYPES),
                 sentiment: pick(SENTIMENTS),
                 confidence: pick(CONFIDENCE_LEVELS),
@@ -1202,6 +1252,8 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 reassess: randomInt(1, 100) <= 45,
             };
             leadDetails.set(i, details);
+            const stage = leadStage(details.temperature, details.hasReply);
+            const repliedAt = details.hasReply ? new Date(seenAt.getTime() + details.delaySeconds * 1000) : null;
 
             batch.push({
                 account_id: DEMO_ACCOUNT_ID,
@@ -1213,11 +1265,12 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
                 ad_id: creative.adId,
                 creative_id: creative.id,
                 temperature: details.temperature,
-                stage: leadStage(details.temperature, details.hasReply),
+                stage,
                 sentiment: details.sentiment,
                 first_message: details.firstMessage,
                 first_seen_at: seenAt,
-                first_replied_at: details.hasReply ? new Date(seenAt.getTime() + details.delaySeconds * 1000) : null,
+                first_replied_at: repliedAt,
+                closed_at: stage === "CLOSED" && repliedAt !== null ? new Date(repliedAt.getTime() + 24 * 60 * 60 * 1000) : null,
                 qualified_at: details.temperature === "HOT" && details.hasReply ? seenAt : null,
                 created_at: seenAt,
                 updated_at: seenAt,
@@ -1241,7 +1294,7 @@ async function seedBulkDataset(client: Sql, userId: string): Promise<void> {
             const leadId = Number(row.id);
             const details = leadDetails.get(i)!;
             const {temperature, hasReply, delaySeconds, replyType, sentiment} = details;
-            const seenAt = new Date(leadBase + i * 60_000);
+            const seenAt = details.seenAt;
             const repliedAt = hasReply ? new Date(seenAt.getTime() + delaySeconds * 1000) : null;
 
             messages.push({
